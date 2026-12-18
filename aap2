@@ -1,0 +1,160 @@
+# GROUP 4: NEWS SUMMARY AND TOPIC TAGS (complete code, works with the new transformers version)
+# Paste this whole file into ONE Colab cell and run it. Colab: Runtime > Run all.
+
+!pip install -q transformers sentencepiece torch gradio scikit-learn pandas matplotlib
+
+import pandas as pd
+import matplotlib.pyplot as plt
+import gradio as gr
+from transformers import AutoTokenizer, AutoModelForSeq2SeqLM, pipeline
+from sklearn.metrics import accuracy_score, confusion_matrix, classification_report
+
+# ---------------------------------------------------------------
+# 1. DATA: 12 fictional event reports (3 per topic), written for this project
+# ---------------------------------------------------------------
+DATA = [
+    ('Sports', 'The inter-department cricket final was held on the main college ground on Saturday morning. The Computer Applications team played against the Commerce team in a twenty over match. Commerce won the toss and chose to bat first. They scored 142 runs for the loss of seven wickets, with their opening batter making 56 runs. In reply, the Computer Applications team lost two early wickets and looked to be in trouble. Their captain, Rohan Verma, then built a partnership of 70 runs with a first year student, Imran Khan. The match went to the last over, when eight runs were needed. Rohan hit a boundary off the fourth ball and the team won by four wickets with one ball to spare. About 300 students watched from the stands. The Principal presented the trophy and named Rohan as player of the match. The sports teacher thanked the volunteers who prepared the pitch and managed the scoreboard. A football tournament is planned for next month.'),
+    ('Sports', "The annual athletics meet took place over two days at the district stadium. More than 180 students took part in running, long jump, high jump, shot put and relay events. The meet began with a march past by all five departments, followed by the lighting of a torch by last year's best athlete. In the 100 metre race for women, Priya Nair finished first with a time of 13.4 seconds. In the men's category, Arjun Singh won both the 200 metre and 400 metre races. The most exciting event was the mixed relay, where the Science department overtook the Arts department in the final few metres. The Science department also collected the overall championship with 68 points, while Arts came second with 61 points. A first aid desk was set up by the student health club, and only two minor injuries were reported. The sports committee announced that extra coaching in the evenings will begin in January for students who want to try out for the university team."),
+    ('Sports', 'The indoor games committee organised a week of chess and table tennis in the student common room. Forty two students registered for chess and thirty for table tennis. Matches were played after classes so that no lectures were missed. The chess event used a five round format, and Sneha Joshi remained unbeaten to take first place with four and a half points. In table tennis, the singles final was a close contest between Kabir Ali and Daniel Thomas. Daniel won the first two games, but Kabir fought back to take the next three and the title. The doubles title went to a pair from the second year of the business course. Organisers said that participation was higher than last year, especially among first year students. They also noted that the college needs two more tables, as many players had to wait for over an hour. The winners will now represent the college at the zonal tournament in February.'),
+    ('Cultural', 'Senior students hosted a welcome evening for the new batch in the college auditorium on Friday. The programme started with the lighting of a lamp and a short speech by the Principal, who asked the new students to join at least one club. This was followed by three group dances, a skit about the first day at college and a performance by the music band. A talent round invited freshers to sing, recite or act, and nineteen students volunteered. Meera Iyer was chosen as Miss Fresher and Aditya Rao as Mister Fresher after a question round judged by two teachers and one alumna. The auditorium was full, with around 450 people attending, and some students had to stand at the back. The evening ended with snacks and an open dance floor. The student council thanked the decoration team for reusing paper and cloth from earlier events, which kept spending under the planned budget. Photographs will be put up on the notice board next week.'),
+    ('Cultural', 'Ahead of the Diwali break, the cultural club arranged a rangoli contest and craft fair in the central courtyard. Sixteen teams of four students each were given two hours to create their designs using coloured powder, flower petals and rice. Themes ranged from village life to clean rivers. The judges, two art teachers from a nearby school, gave first prize to a team that made a large peacock using only natural colours. Along the sides of the courtyard, students ran twelve stalls selling hand painted lamps, candles, greeting cards and homemade sweets. Many stalls sold out before the afternoon. The club reported that the fair collected 18,500 rupees, which will be donated to a local home for elderly people. Volunteers also cleaned the courtyard after the event and sent the flower waste to the college compost pit. Several students suggested that the fair be held for two days next year so that more classes can visit.'),
+    ('Cultural', 'The literature and music clubs held a joint open mic night on the lawn behind the library. The idea was to give quieter students a friendly place to perform. Twenty three performers signed up, and they presented songs, instrumental pieces, stories and original poems in Hindi and English. A second year student played the flute, while a group of three performed a folk song from their home region. One of the loudest rounds of applause went to a library assistant who sang an old film song at the request of students. The audience sat on mats and tea was served from a stall run by volunteers. The programme was supposed to end at eight but continued for another half hour. The organisers said they will now hold the open mic on the last Friday of every month. They asked interested students to register three days in advance so that the running order can be planned properly.'),
+    ('Academic', 'The economics department invited Professor Kavita Menon to speak on how to begin a small research project. About 120 undergraduate students attended the lecture in seminar hall two. Professor Menon explained how to turn a broad interest into a question that can be answered, and why reading earlier studies saves time. She showed examples of weak and strong survey questions and warned students against asking leading questions. She also spoke about honesty in research, saying that results which do not match expectations should still be reported. During the discussion, students asked how to find reliable sources and how many people a survey should include. The professor advised them to start small and to keep careful notes of every step. The head of the department announced that final year students must submit their research topics by the fifteenth of January. A follow up workshop on writing a reference list will be held in the library after the winter break.'),
+    ('Academic', 'The college library started a six week reading programme to encourage students to read beyond their textbooks. Each participant chose at least three books and wrote a short note on each one. Ninety four students enrolled and sixty one completed the full programme. The librarian, Mr. Suresh Pillai, said that books on history, science and personal finance were borrowed most often. Weekly discussion circles were held on Wednesdays, where students spoke about what they had read and recommended titles to one another. Teachers from four departments joined these circles. At the closing function, certificates were given to everyone who completed the programme, and a special prize went to Fatima Sheikh, who read eleven books. The library has now added a suggestion box for new purchases and will extend its opening hours until seven in the evening during the examination period. The next round of the programme will begin in July with a separate section for books in regional languages.'),
+    ('Academic', 'The academic committee conducted a seminar for first semester students on preparing for university examinations. The examination coordinator explained the marking pattern, the minimum attendance rule of 75 percent and the last date for submitting examination forms. Two senior students who had ranked in the top ten shared their study routines. Both advised making a weekly plan, solving previous question papers and revising in short sessions instead of studying through the night. A counsellor spoke about handling stress and reminded students that sleep and regular meals help memory. Around 200 students attended and many stayed back to ask questions about practical examinations and internal marks. The committee said that doubt clearing classes will be held in the two weeks before the exams, and the timetable will be shared by class representatives. Students who have a shortage of attendance were asked to meet their mentors before the end of the month to discuss their situation.'),
+    ('Technical', 'The computer science club organised a three hour coding contest in the main computer lab. Sixty four students took part individually and were allowed to use Python, Java or C++. The paper had six problems of increasing difficulty, covering loops, strings, sorting and simple graph questions. An online judge checked each program automatically and showed a live ranking on the projector. Nikhil Gupta solved five problems and finished first, followed by Ananya Das and Harpreet Kaur with four problems each. No participant solved the sixth problem, so a teacher explained its solution after the contest. A short power cut in the second hour paused the event for ten minutes, and the time was added at the end. The club said that many beginners solved at least two problems, which was an encouraging sign. Weekly practice sessions will now run on Tuesdays, where senior members will help new students learn how to test and debug their code.'),
+    ('Technical', 'A two day robotics workshop was held for students of the electronics and computer departments. Trainers from a local engineering firm showed participants how to connect sensors and motors to a small microcontroller board. Working in teams of five, students built line following robots and then added a distance sensor so that the robots would stop before hitting an obstacle. On the second day, the teams raced their robots on a track drawn with black tape. The fastest robot completed the track in 22 seconds. Several teams found that loose wires and weak batteries caused more problems than the program itself. Fifty students received certificates at the end of the workshop. The department will keep eight kits in the laboratory so that students can continue to practise, and it plans to form a robotics club in the next term. Participants asked for a longer workshop that also covers how to design the body of the robot.'),
+    ('Technical', 'The information technology department held a session on staying safe online for students and non teaching staff. The speaker explained how fake messages try to create urgency so that people click a link without thinking. She showed sample emails and asked the audience to point out the warning signs, such as spelling mistakes and unfamiliar web addresses. Participants learned how to create long passwords, use a password manager and turn on two step verification. A live demonstration showed how much information a public profile can reveal about a person. About 150 people attended. Many said they did not know that using the same password on several sites was risky. The department advised everyone to install software updates promptly and never to share one time codes over the phone. A printed checklist was handed out at the exit, and the same checklist will be displayed in all computer labs from next week for quick reference.'),
+]
+df = pd.DataFrame(DATA, columns=["true_topic", "report"])
+TOPICS = ["Sports", "Cultural", "Academic", "Technical"]
+df["report_words"] = df["report"].str.split().str.len()
+print(df[["true_topic", "report_words"]])
+
+# Two charts for the data exploration marks
+df["true_topic"].value_counts().plot(kind="bar", title="Reports per topic")
+plt.show()
+df["report_words"].plot(kind="hist", title="Report length (words)")
+plt.show()
+
+# ---------------------------------------------------------------
+# 2. LOAD PRETRAINED MODELS (no pipeline for summarising: that task was removed)
+# ---------------------------------------------------------------
+tokenizer = AutoTokenizer.from_pretrained("sshleifer/distilbart-cnn-12-6")
+summ_model = AutoModelForSeq2SeqLM.from_pretrained("sshleifer/distilbart-cnn-12-6")
+topic_classifier = pipeline("zero-shot-classification", model="facebook/bart-large-mnli")
+print("Both pretrained models are ready.")
+
+def make_summary(report):
+    report = " ".join(str(report).split()[:300])      # models get at most 300 words
+    inputs = tokenizer(report, return_tensors="pt", truncation=True, max_length=1024)
+    output = summ_model.generate(**inputs, max_new_tokens=90, min_new_tokens=30, num_beams=4)
+    return tokenizer.decode(output[0], skip_special_tokens=True).strip()
+
+def predict_topic(report):
+    result = topic_classifier(report, candidate_labels=TOPICS)
+    return result["labels"][0], result["scores"][0]
+
+# ---------------------------------------------------------------
+# 3. BASELINES (the simple method to compare against)
+#    summary baseline = first two sentences; topic baseline = always "Sports"
+# ---------------------------------------------------------------
+df["baseline_summary"] = df["report"].apply(lambda t: ". ".join(t.split(". ")[:2]) + ".")
+baseline_acc = (df["true_topic"] == "Sports").mean()
+
+# ---------------------------------------------------------------
+# 4. RUN THE MODELS
+# ---------------------------------------------------------------
+df["summary"] = df["report"].apply(make_summary)
+preds = df["report"].apply(predict_topic)
+df["predicted_topic"] = [p[0] for p in preds]
+df["confidence"] = [p[1] for p in preds]
+
+for _, r in df.iterrows():
+    print(f"\nTrue: {r['true_topic']} | Predicted: {r['predicted_topic']} ({r['confidence']:.2f})")
+    print("Summary:", r["summary"])
+
+# ---------------------------------------------------------------
+# 5. EVALUATION
+# ---------------------------------------------------------------
+acc = accuracy_score(df["true_topic"], df["predicted_topic"])
+print(f"\nBaseline topic accuracy: {baseline_acc:.0%}")
+print(f"Model topic accuracy:    {acc:.0%}")
+print(classification_report(df["true_topic"], df["predicted_topic"], labels=TOPICS, zero_division=0))
+
+cm = confusion_matrix(df["true_topic"], df["predicted_topic"], labels=TOPICS)
+plt.figure(figsize=(6, 5))
+plt.imshow(cm)
+plt.title("Topic confusion matrix")
+plt.xlabel("Predicted"); plt.ylabel("Actual")
+plt.xticks(range(4), TOPICS, rotation=25); plt.yticks(range(4), TOPICS)
+for i in range(4):
+    for j in range(4):
+        plt.text(j, i, cm[i, j], ha="center", va="center", color="red")
+plt.colorbar(); plt.tight_layout(); plt.show()
+
+df["summary_words"] = df["summary"].str.split().str.len()
+df["summary_ratio"] = df["summary_words"] / df["report_words"]
+print(f"Average summary length = {df['summary_ratio'].mean():.0%} of the report")
+
+# ---------------------------------------------------------------
+# 6. HUMAN RATING: 3 reviewers give each summary 1 to 5
+#    (correct, complete, readable). Type the scores when asked.
+# ---------------------------------------------------------------
+def ask_score(prompt):
+    while True:
+        try:
+            s = int(input(prompt))
+            if 1 <= s <= 5:
+                return s
+        except ValueError:
+            pass
+        print("Please type a number from 1 to 5.")
+
+for c in ["reviewer_1", "reviewer_2", "reviewer_3"]:
+    df[c] = 0
+for i, row in df.iterrows():
+    print("\nREPORT:", row["report"][:300], "...")
+    print("SUMMARY:", row["summary"])
+    for k in range(1, 4):
+        df.loc[i, f"reviewer_{k}"] = ask_score(f"Reviewer {k} rating (1-5): ")
+
+df["average_rating"] = df[["reviewer_1", "reviewer_2", "reviewer_3"]].mean(axis=1)
+print("Average human rating:", round(df["average_rating"].mean(), 2), "/ 5")
+df["average_rating"].plot(kind="bar", title="Average rating per report"); plt.show()
+
+# Facts that are in the summary but NOT in the report count as failures
+made_up = 0
+while True:
+    try:
+        made_up = int(input("How many summaries contain a made-up fact (not in the report)? "))
+        break
+    except ValueError:
+        print("Please type a number.")
+print("Summaries with made-up facts:", made_up, "out of", len(df))
+
+# ---------------------------------------------------------------
+# 7. SAVE RESULTS
+# ---------------------------------------------------------------
+df.to_csv("news_project_results.csv", index=False)
+print("Results saved to news_project_results.csv")
+
+# ---------------------------------------------------------------
+# 8. GRADIO APP
+# ---------------------------------------------------------------
+def news_assistant(report):
+    if len(report.split()) < 40:
+        return "Please paste at least 40 words.", "", "", ""
+    report = " ".join(report.split()[:300])
+    topic, confidence = predict_topic(report)
+    return make_summary(report), topic, f"{confidence:.0%}", "Check facts before publishing."
+
+demo = gr.Interface(
+    fn=news_assistant,
+    inputs=gr.Textbox(lines=10, label="Event report (first 300 words are used)"),
+    outputs=[gr.Textbox(label="Summary"), gr.Textbox(label="Topic"),
+             gr.Textbox(label="Confidence"), gr.Textbox(label="Reminder")],
+    title="News Summary and Topic Tags",
+    description="Tested only on fictional reports. Check facts before publishing.",
+)
+demo.launch(share=True)
