@@ -1,0 +1,244 @@
+# GROUP 4: NEWS SUMMARY AND TOPIC TAGS
+# NLP and Transformers Project
+
+# 1. Install Libraries
+!pip install -q transformers sentencepiece torch gradio scikit-learn pandas matplotlib
+
+# 2. Import Libraries
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import gradio as gr
+
+from transformers import pipeline
+from sklearn.metrics import accuracy_score, confusion_matrix, classification_report
+
+# 3. Load Pretrained Models
+summarizer = pipeline(
+    "text2text-generation",
+    model="google/flan-t5-small"
+)
+
+topic_classifier = pipeline(
+    "zero-shot-classification",
+    model="facebook/bart-large-mnli"
+)
+
+TOPICS = ["Sports", "Cultural", "Academic", "Technical"]
+
+print("Both pretrained models are ready.")
+
+# 4. Upload Dataset
+from google.colab import files
+
+uploaded = files.upload()
+file_name = next(iter(uploaded))
+
+df = pd.read_csv(file_name)
+
+df = df.dropna(subset=["report", "true_topic"]).copy()
+df["true_topic"] = df["true_topic"].str.strip().str.title()
+
+df["report"] = df["report"].apply(
+    lambda x: " ".join(str(x).split()[:300])
+)
+
+# 5. Text Summarization Function
+def make_summary(report):
+
+    prompt = (
+        "Summarize the following report in 2 or 3 sentences. "
+        "Use only the information provided. Report: " + report
+    )
+
+    result = summarizer(
+        prompt,
+        max_new_tokens=100,
+        do_sample=False,
+        truncation=True
+    )
+
+    return result[0]["generated_text"].strip()
+
+
+# 6. Topic Classification Function
+def predict_topic(report):
+
+    result = topic_classifier(
+        report,
+        candidate_labels=TOPICS,
+        multi_label=False
+    )
+
+    return result["labels"][0], result["scores"][0]
+
+
+# 7. Generate Summaries and Predict Topics
+summaries = []
+predicted_topics = []
+confidences = []
+
+for report in df["report"]:
+
+    summary = make_summary(report)
+    topic, confidence = predict_topic(report)
+
+    summaries.append(summary)
+    predicted_topics.append(topic)
+    confidences.append(confidence)
+
+df["summary"] = summaries
+df["predicted_topic"] = predicted_topics
+df["confidence"] = confidences
+
+print(df[[
+    "true_topic",
+    "predicted_topic",
+    "summary"
+]])
+
+
+# 8. Evaluate Topic Accuracy
+accuracy = accuracy_score(
+    df["true_topic"],
+    df["predicted_topic"]
+)
+
+print("Topic Accuracy:", accuracy * 100, "%")
+
+print(classification_report(
+    df["true_topic"],
+    df["predicted_topic"],
+    labels=TOPICS,
+    zero_division=0
+))
+
+
+# 9. Confusion Matrix
+cm = confusion_matrix(
+    df["true_topic"],
+    df["predicted_topic"],
+    labels=TOPICS
+)
+
+plt.figure(figsize=(7, 5))
+plt.imshow(cm, interpolation="nearest")
+plt.title("Topic Classification Confusion Matrix")
+plt.xlabel("Predicted Topic")
+plt.ylabel("Actual Topic")
+plt.xticks(range(4), TOPICS, rotation=25)
+plt.yticks(range(4), TOPICS)
+plt.colorbar()
+
+for i in range(4):
+    for j in range(4):
+        plt.text(j, i, cm[i, j], ha="center", va="center")
+
+plt.tight_layout()
+plt.show()
+
+
+# 10. Calculate Summary Length Ratio
+df["report_words"] = df["report"].apply(
+    lambda x: len(x.split())
+)
+
+df["summary_words"] = df["summary"].apply(
+    lambda x: len(x.split())
+)
+
+df["summary_ratio"] = (
+    df["summary_words"] / df["report_words"]
+)
+
+print(
+    "Average Summary Length Ratio:",
+    df["summary_ratio"].mean() * 100,
+    "%"
+)
+
+
+# 11. Human Evaluation
+ratings = []
+
+for i, row in df.iterrows():
+
+    print("\nSummary:", row["summary"])
+
+    reviewer_scores = []
+
+    for reviewer in range(1, 4):
+
+        score = int(input(
+            f"Reviewer {reviewer} rating (1-5): "
+        ))
+
+        reviewer_scores.append(score)
+
+    ratings.append(reviewer_scores)
+
+df["reviewer_1"] = [r[0] for r in ratings]
+df["reviewer_2"] = [r[1] for r in ratings]
+df["reviewer_3"] = [r[2] for r in ratings]
+
+df["average_rating"] = df[
+    ["reviewer_1", "reviewer_2", "reviewer_3"]
+].mean(axis=1)
+
+print(
+    "Average Human Rating:",
+    df["average_rating"].mean(),
+    "/5"
+)
+
+
+# 12. Gradio Application
+def news_assistant(report):
+
+    if not report.strip():
+        return "", "", "", "Please enter a report."
+
+    report = " ".join(report.split()[:300])
+
+    summary = make_summary(report)
+
+    topic, confidence = predict_topic(report)
+
+    return (
+        summary,
+        topic,
+        f"{confidence:.2%}",
+        "Check facts before publishing."
+    )
+
+
+demo = gr.Interface(
+    fn=news_assistant,
+
+    inputs=gr.Textbox(
+        lines=10,
+        label="Enter News or Event Report"
+    ),
+
+    outputs=[
+        gr.Textbox(label="News Summary"),
+        gr.Textbox(label="Predicted Topic"),
+        gr.Textbox(label="Confidence"),
+        gr.Textbox(label="Reminder")
+    ],
+
+    title="News Summary and Topic Tags",
+
+    description=(
+        "AI-powered news summarization and topic "
+        "classification system."
+    )
+)
+
+demo.launch(share=True)
+
+
+# 13. Save Project Results
+df.to_csv("news_project_results.csv", index=False)
+
+print("Project completed successfully!")
